@@ -2,6 +2,14 @@
 #SingleInstance Force
 
 #include Lib\OCR.ahk
+#include Lib\ScreenGrab.ahk
+#include Lib\RobuxPrompt.ahk
+#include Lib\RobloxLogs.ahk
+#include Lib\DisconnectDialog.ahk
+#include Lib\TitleMatch.ahk
+#include Lib\HotbarSlot.ahk
+#include Lib\MenuCross.ahk
+#include Lib\AbilityTimer.ahk
 
 CoordMode("Mouse", "Screen")
 CoordMode("Pixel", "Screen")
@@ -9,7 +17,7 @@ CoordMode("ToolTip", "Screen")
 SendMode("Event")
 SetMouseDelay(2)
 
-global AppVersion := "4.8"
+global AppVersion := "5.0"
 global IniPath := A_ScriptDir "\config.ini"
 global IsRunning := false
 global IsExecutingShop := false
@@ -32,6 +40,12 @@ global ScrollSettleMs := 450
 global EnableAutoRebirth := 1
 global RebirthIntervalMinutes := 60
 global LastRebirthTick := A_TickCount
+global RebirthNeed := ""
+global RebirthNeedTries := 0
+global RebirthRefused := false
+global RebirthTryTick := 0
+global RebirthCash := ""
+global RebirthCashMisses := 0
 
 global AutoSwitchDesktop := 0
 global DesktopStepsRight := 2
@@ -47,6 +61,8 @@ global EnableRodAbility := 1
 global RodAbilityKey := "v"
 global RodAbilityCooldownSeconds := 481
 global RodAbilityReadyTick := A_TickCount
+global AbilityDueTick := 0
+global AbilitySyncTick := -60000
 
 global EnableAutoFishWatchdog := 1
 global AutoFishCheckSeconds := 5
@@ -66,9 +82,44 @@ global EventRatioW := 0.30
 global EventRatioH := 0.12
 global IsHallowsEveActive := false
 global EventCharOut := false
+global HotbarSeen := false
+global HotbarPricesSeen := false
 global HallowsEndTick := 0
 global HallowsEveMissCount := 0
 global HallowsAwayUntil := 0
+global BannerCache := {print: "", det: "", tick: 0}
+global OcrRuns := 0
+global OcrSkips := 0
+
+global RobuxGuardEnabled := 1
+global RobuxGuardTripped := false
+global RobuxPromptClosed := false
+global LastRobuxScanTick := 0
+global ActionStartTick := 0
+global MenuCrossKnown := 0
+global LastCross := ""
+global ShopFailStreak := 0
+
+global EnableAutoRejoin := 1
+global RejoinActive := false
+global RejoinTimes := []
+global LastConnectionCheckTick := 0
+global LastDialogCheckTick := 0
+global DisconnectSeen := 0
+global OtherEvent := ""
+global OtherEventTick := 0
+global EventSeenTick := Map()
+global EnableEventCaptures := 1
+global LastCaptureTick := 0
+global LastTitleScore := ""
+global DiscordWebhook := ""
+global NotifyRequests := []
+global LastErrorNotifyTick := 0
+global EnableUpdateCheck := 1
+global LastUpdateCheckTick := 0
+global OfferedVersion := ""
+global DefaultPlaceId := "74729868188364"
+global LogWatch := RobloxLogWatcher()
 global LastOcrCheckTick := 0
 
 global WizardRunning := false
@@ -129,9 +180,39 @@ global Themes := Map(
         "F7D4E8", "FFFEFE", "A88BB5", "B4B4B4", "C9A0C9", "BDBDBD", "BFAACF", "D4D4D4",
         "7EE8C8", "FFFEFE", "F49AC1", "FC2A2A", "C9A0FF", "A6A6A6", "FFD166", "FF7070",
         "FF9D00", "FC2A2A", "C490C4", "8C8C8C", "6E5A7A", "4D4D4D", "8C7799", "707070",
-        "160F1E", "0C0C0C", "2A1D36", "1C1C1C", "B0569A", "C80000", "F2E6F7", "F0F0F0")}
+        "160F1E", "0C0C0C", "2A1D36", "1C1C1C", "B0569A", "C80000", "F2E6F7", "F0F0F0")},
+    "grandline", {name: "Grand Line (One Piece)", colors: Map(
+        "F7D4E8", "FFF2D6", "A88BB5", "A9C2D2", "C9A0C9", "C9D8E0", "BFAACF", "D6E4EC",
+        "7EE8C8", "7FE3FF", "F49AC1", "FFD36B", "C9A0FF", "9FC4DB", "FFD166", "FFD36B",
+        "FF9D00", "FF6B4A", "C490C4", "9FB0BE", "6E5A7A", "4E6274", "8C7799", "8FA6B6",
+        "160F1E", "0B1828", "2A1D36", "14304A", "B0569A", "C2362E", "F2E6F7", "EEF6FA")},
+    "kessoku", {name: "Kessoku Band (Bocchi the Rock!)", colors: Map(
+        "F7D4E8", "FFE3F0", "A88BB5", "C9AFC3", "C9A0C9", "E8BCD4", "BFAACF", "EAD7E4",
+        "7EE8C8", "7FD3FF", "F49AC1", "FF7EB6", "C9A0FF", "B5A6D6", "FFD166", "FFD45A",
+        "FF9D00", "FF5A5A", "C490C4", "B99AB0", "6E5A7A", "5E4A5A", "8C7799", "A08A9A",
+        "160F1E", "161018", "2A1D36", "2E1D2C", "B0569A", "E2468A", "F2E6F7", "FBEFF6")},
+    "unit01", {name: "Unit-01 (Evangelion)", colors: Map(
+        "F7D4E8", "E8FFD8", "A88BB5", "AE9CCB", "C9A0C9", "C6B3E6", "BFAACF", "D9CDEE",
+        "7EE8C8", "9CFF5C", "F49AC1", "FF9A3C", "C9A0FF", "B49CE0", "FFD166", "C8FF6A",
+        "FF9D00", "FF5C3A", "C490C4", "A691C8", "6E5A7A", "4E3E66", "8C7799", "8A7CAA",
+        "160F1E", "120A1E", "2A1D36", "26173E", "B0569A", "7A3DC0", "F2E6F7", "F0ECFA")},
+    "leaf", {name: "Hidden Leaf (Naruto)", colors: Map("F7D4E8", "FFE4D7", "A88BB5", "CBA393", "C9A0C9", "FFC3A4", "BFAACF", "FFDAC6", "7EE8C8", "FE7A35", "F49AC1", "E9DC3F", "C9A0FF", "BFB866", "FFD166", "5AB45A", "FF9D00", "FF5C46", "C490C4", "BF846A", "6E5A7A", "66493D", "8C7799", "B48674", "160F1E", "060810", "2A1D36", "191B24", "B0569A", "FE7A35", "F2E6F7", "FFEFE7")},
+    "waterbreath", {name: "Water Breathing (Demon Slayer)", colors: Map("F7D4E8", "DAEFE4", "A88BB5", "94B4A7", "C9A0C9", "ACDBC2", "BFAACF", "CBE9D9", "7EE8C8", "46B077", "F49AC1", "BA8CE2", "C9A0FF", "A58CC0", "FFD166", "4AA0D0", "FF9D00", "FF5C46", "C490C4", "6C9C88", "6E5A7A", "3E554C", "8C7799", "74998B", "160F1E", "0A0A0A", "2A1D36", "1D1D1D", "B0569A", "863841", "F2E6F7", "E9F6EF")},
+    "cursed", {name: "Cursed Energy (Jujutsu Kaisen)", colors: Map("F7D4E8", "DEEBF5", "A88BB5", "9AADC1", "C9A0C9", "B6D2E9", "BFAACF", "D1E3F2", "7EE8C8", "5C9ACF", "F49AC1", "D79AA9", "C9A0FF", "B594A0", "FFD166", "CE5268", "FF9D00", "FF5C46", "C490C4", "7692B0", "6E5A7A", "42505F", "8C7799", "7B91AA", "160F1E", "050812", "2A1D36", "171B26", "B0569A", "1B3E90", "F2E6F7", "EBF3F9")},
+    "walls", {name: "The Walls (Attack on Titan)", colors: Map("F7D4E8", "F6F3EF", "A88BB5", "BEBAB7", "C9A0C9", "EBE4DB", "BFAACF", "F2EEE8", "7EE8C8", "D2C4AE", "F49AC1", "FFECCF", "C9A0FF", "CBC1B5", "FFD166", "748370", "FF9D00", "FF5C46", "C490C4", "ACA5A1", "6E5A7A", "5C5958", "8C7799", "A4A09E", "160F1E", "0D0B0A", "2A1D36", "211F1D", "B0569A", "294023", "F2E6F7", "FAF8F5")},
+    "moonprism", {name: "Moon Prism (Sailor Moon)", colors: Map("F7D4E8", "FFE6EC", "A88BB5", "CBA5B3", "C9A0C9", "FFC6D4", "BFAACF", "FFDBE4", "7EE8C8", "FF80A0", "F49AC1", "FFF666", "C9A0FF", "CBC67C", "FFD166", "858AFF", "FF9D00", "FF5C46", "C490C4", "C0879A", "6E5A7A", "664A55", "8C7799", "B4889A", "160F1E", "080815", "2A1D36", "1B1B2A", "B0569A", "FF2E51", "F2E6F7", "FFF0F4")},
+    "saiyan", {name: "Saiyan Aura (Dragon Ball)", colors: Map("F7D4E8", "FFF7CC", "A88BB5", "CBBF83", "C9A0C9", "FFED8C", "BFAACF", "FFF4B8", "7EE8C8", "FFD700", "F49AC1", "F68F1E", "C9A0FF", "C68E54", "FFD166", "41A0E8", "FF9D00", "FF5C46", "C490C4", "C0AE52", "6E5A7A", "665E32", "8C7799", "B4A662", "160F1E", "0B0806", "2A1D36", "1F1B19", "B0569A", "F68F1E", "F2E6F7", "FFFAE0")},
+    "chainsaw", {name: "Chainsaw (Chainsaw Man)", colors: Map("F7D4E8", "FCFBF7", "A88BB5", "C6C5C4", "C9A0C9", "F8F6ED", "BFAACF", "FBF9F4", "7EE8C8", "EFEAD7", "F49AC1", "C45659", "C9A0FF", "AB6E74", "FFD166", "87867C", "FF9D00", "FFB43C", "C490C4", "B9B6B3", "6E5A7A", "636261", "8C7799", "AFADAD", "160F1E", "0B0A0A", "2A1D36", "1F1D1D", "B0569A", "B52C2F", "F2E6F7", "FDFCFA")},
+    "deathnote", {name: "Shinigami Notebook (Death Note)", colors: Map("F7D4E8", "FFFAEB", "A88BB5", "CBC3B1", "C9A0C9", "FFF3D1", "BFAACF", "FFF8E2", "7EE8C8", "FFE599", "F49AC1", "D63333", "C9A0FF", "B55B60", "FFD166", "BA8650", "FF9D00", "FFB43C", "C490C4", "C0B497", "6E5A7A", "666153", "8C7799", "B4AB97", "160F1E", "030305", "2A1D36", "161617", "B0569A", "CC0000", "F2E6F7", "FFFCF3")},
+    "frieren", {name: "Mage's Journey (Frieren)", colors: Map("F7D4E8", "EDF4F6", "A88BB5", "B1BAC3", "C9A0C9", "D7E6EC", "BFAACF", "E6EFF3", "7EE8C8", "A6C7D4", "F49AC1", "D5CEE4", "C9A0FF", "B4B0C1", "FFD166", "BE6F5D", "FF9D00", "FF5C46", "C490C4", "98A7B2", "6E5A7A", "535A60", "8C7799", "95A1AC", "160F1E", "0A0A10", "2A1D36", "1D1D24", "B0569A", "794B82", "F2E6F7", "F4F8FA")},
+    "volley", {name: "Crows on Court (Haikyuu!!)", colors: Map("F7D4E8", "FCE7D8", "A88BB5", "C6A796", "C9A0C9", "F8C9A8", "BFAACF", "FBDDC9", "7EE8C8", "EF863D", "F49AC1", "F3F0EE", "C9A0FF", "C5C3C6", "FFD166", "FFD232", "FF9D00", "FF5C46", "C490C4", "B9896E", "6E5A7A", "634C3F", "8C7799", "AF8A77", "160F1E", "0B0B0E", "2A1D36", "1F1F23", "B0569A", "EF863D", "F2E6F7", "FDF0E8")},
+    "spyfamily", {name: "Secret Family (Spy x Family)", colors: Map("F7D4E8", "E8EEEB", "A88BB5", "A9B1B2", "C9A0C9", "CCD8D2", "BFAACF", "DFE7E3", "7EE8C8", "8DA99B", "F49AC1", "FAB3AD", "C9A0FF", "C8A1A3", "FFD166", "F0C850", "FF9D00", "FF5C46", "C490C4", "8C9998", "6E5A7A", "4D5354", "8C7799", "8C9698", "160F1E", "080A0A", "2A1D36", "1B1D1D", "B0569A", "57675C", "F2E6F7", "F1F5F3")},
+    "comet", {name: "Twilight Comet (Your Name)", colors: Map("F7D4E8", "FAE5EF", "A88BB5", "C4A5B7", "C9A0C9", "F4C5DB", "BFAACF", "F8DBE8", "7EE8C8", "E77FAE", "F49AC1", "AEC0F8", "C9A0FF", "9FA9CC", "FFD166", "FFD278", "FF9D00", "FF5C46", "C490C4", "B586A1", "6E5A7A", "614A58", "8C7799", "AC879E", "160F1E", "080A13", "2A1D36", "1B1D28", "B0569A", "E77FAE", "F2E6F7", "FCF0F5")}
 )
 
+RotateLog()
+OnError(LogUnexpectedError)
+try TitleMatch.Load(A_ScriptDir "\assets\hallows_title.png")
 LoadConfig()
 
 global WidgetGui := Gui("-Caption +AlwaysOnTop +ToolWindow -DPIScale", "Fish an Anime RNG · KITS Progress Inc.")
@@ -147,8 +228,8 @@ AddText("x126 y41 w200 h14 Center", "KITS Progress Inc. · v" AppVersion, "A88BB
 AddText("x304 y21 w18 h20 Center", "ⓘ", "C9A0C9", "s9 bold").OnEvent("Click", (*) => ShowInfo())
 AddText("x322 y21 w20 h20 Center", "✕", "C9A0C9", "s9 bold").OnEvent("Click", (*) => ExitApp())
 
-for i, label in ["BOOST SHOP", "SELENE", "ROD ABILITY", "HALLOWS EVE", "AUTO FISH"]
-    AddText("x100 y" (RowY(i - 1) + 4) " w110 h16", label, "BFAACF", "s8 bold")
+for rowIndex, rowLabel in ["BOOST SHOP", "SELENE", "ROD ABILITY", "HALLOWS EVE", "AUTO FISH"]
+    AddText("x100 y" (RowY(rowIndex - 1) + 4) " w110 h16", rowLabel, "BFAACF", "s8 bold")
 
 global TxtShopTimer := AddRowValue(0, "05:00", "7EE8C8")
 global TxtSeleneTimer := AddRowValue(1, "AWAY · 30:00", "C9A0FF")
@@ -159,6 +240,7 @@ TxtRodAbilityTimer.OnEvent("Click", (*) => ManualTriggerRodAbility())
 TxtHallowsEveStatus.OnEvent("Click", (*) => ManualOcrCheck())
 
 global TxtStatus := AddText("x82 y204 w288 h18 Center", "● PAUSED", "C490C4", "s9 bold")
+TxtStatus.OnEvent("Click", (*) => ShowDiagnostics())
 global BtnToggle := AddText("x82 y226 w288 h32 Center 0x200", "▶  START", "FFFFFF", "s11 bold")
 BtnToggle.OnEvent("Click", (*) => ToggleMacroState())
 
@@ -176,8 +258,10 @@ RefreshAutoFishText()
 OnMessage(0x0201, WM_LBUTTONDOWN)
 OnExit(SaveWidgetPos)
 
-WidgetGui.Show(InitialWidgetPos() " w452 h326 NoActivate")
 WinSetTransColor("010101", WidgetGui)
+WidgetGui.Show(InitialWidgetPos() " w452 h326 NoActivate")
+RedrawWidget()
+SetTimer(RedrawWidget, -1500)
 
 if !IniInt("Widget", "DisclaimerAccepted", 0) {
     if (MsgBox(DisclaimerText "`n`nDo you accept these terms?", "FAA Macro · Disclaimer", "YesNo Icon! 0x40000") != "Yes")
@@ -185,9 +269,12 @@ if !IniInt("Widget", "DisclaimerAccepted", 0) {
     IniWrite(1, IniPath, "Widget", "DisclaimerAccepted")
 }
 
+Log("FAA Macro v" AppVersion " started · theme " ThemeId " · Robux guard " (RobuxGuardEnabled ? "on" : "off") " · auto rejoin " (EnableAutoRejoin ? "on" : "off"))
 SetTimer(TimerSecondTick, 1000)
-if IniInt("Updates", "CheckOnStart", 1)
+if EnableUpdateCheck {
+    LastUpdateCheckTick := A_TickCount
     SetTimer(CheckForUpdate, -3000)
+}
 
 if (IniRead(IniPath, "Routine", "SetupShown", "0") = "0") {
     IniWrite(1, IniPath, "Routine", "SetupShown")
@@ -203,6 +290,8 @@ AddText(opts, text, color, font := "s8 bold", face := "Segoe UI") {
     ctrl.SetFont(font, face)
     return ctrl
 }
+
+RedrawWidget() => DllCall("RedrawWindow", "Ptr", WidgetGui.Hwnd, "Ptr", 0, "Ptr", 0, "UInt", 0x181)
 
 AddRowValue(row, text, color, font := "s9 bold", face := "Consolas") => AddText("x206 y" (RowY(row) + 3) " w156 h17 Right", text, color, font, face)
 
@@ -279,6 +368,10 @@ IsNewerVersion(remote, current) {
 }
 
 OfferUpdate(version, body) {
+    global OfferedVersion
+    if (version = OfferedVersion)
+        return
+    OfferedVersion := version
     Log("Update available: v" version)
     intro := "FAA Macro v" version " is available (you have v" AppVersion ").`n`n"
     if DirExist(A_ScriptDir "\.git") {
@@ -400,10 +493,12 @@ LeaveRoblox(didSwitch) {
 }
 
 BeginAction() {
-    global IsExecutingShop
+    global IsExecutingShop, RobuxGuardTripped, RobuxPromptClosed, ActionStartTick
     if IsExecutingShop
         return false
     IsExecutingShop := true
+    RobuxGuardTripped := false, RobuxPromptClosed := false
+    ActionStartTick := A_TickCount
     WinSetExStyle("+0x20", WidgetGui)
     return true
 }
@@ -413,12 +508,218 @@ EndAction() {
     IsExecutingShop := false
     ManualAction := false
     WinSetExStyle("-0x20", WidgetGui)
+    RedrawWidget()
 }
 
-ActionAlive() => IsExecutingShop && (IsRunning || ManualAction)
+ActionAlive() => IsExecutingShop && (IsRunning || ManualAction) && !RobuxPromptBlocks() && RobloxInFront()
+
+RobloxInFront() {
+    if (WizardRunning || RejoinActive || WinActive("ahk_exe RobloxPlayerBeta.exe"))
+        return true
+    ActivateRoblox()
+    if WinWaitActive("ahk_exe RobloxPlayerBeta.exe", , 1)
+        return true
+    try Log("Roblox is no longer the active window ('" WinGetTitle("A") "'): the action stopped so no click lands in another window")
+    return false
+}
+
+JsonText(s) => '"' StrReplace(StrReplace(StrReplace(StrReplace(s, "\", "\\"), '"', '\"'), "`r", ""), "`n", "\n") '"'
+
+Notify(msg) {
+    global NotifyRequests
+    if !RegExMatch(DiscordWebhook, "^https://(?:ptb\.|canary\.)?discord(?:app)?\.com/api/webhooks/\d+/[\w-]+$")
+        return false
+    try {
+        req := ComObject("WinHttp.WinHttpRequest.5.1")
+        req.Open("POST", DiscordWebhook, true)
+        req.SetRequestHeader("Content-Type", "application/json")
+        req.Send('{"username":"KITS Progress","content":' JsonText("🎣 " msg) '}')
+        NotifyRequests.Push(req)
+        while (NotifyRequests.Length > 10)
+            NotifyRequests.RemoveAt(1)
+        return true
+    } catch as e {
+        Log("Discord notification failed: " e.Message)
+        return false
+    }
+}
+
+EditDiscordWebhook() {
+    global DiscordWebhook
+    input := InputBox("Discord webhook link for notifications (Hallows Eve, Hell's Gates, disconnects, Robux pop-up, macro paused).`nIn Discord: channel settings → Integrations → Webhooks → New Webhook → Copy Webhook URL.`nLeave empty to turn notifications off.", "FAA Setup", "w460 h170", DiscordWebhook)
+    if (input.Result = "OK") {
+        link := Trim(input.Value)
+        if (link != "" && !RegExMatch(link, "^https://(?:ptb\.|canary\.)?discord(?:app)?\.com/api/webhooks/\d+/[\w-]+$")) {
+            MsgBox("This is not a Discord webhook link (it starts with https://discord.com/api/webhooks/).`nNothing was changed.", "FAA Setup", "Icon!")
+        } else {
+            DiscordWebhook := link
+            IniWrite(link, IniPath, "Notify", "DiscordWebhook")
+            if (link != "")
+                Notify("Notifications are on for this macro (" A_ComputerName ").")
+        }
+    }
+    ShowSetupMenu()
+}
 
 Log(msg) {
     try FileAppend(FormatTime(, "yyyy-MM-dd HH:mm:ss") "  " msg "`n", A_ScriptDir "\macro.log", "UTF-8")
+}
+
+RotateLog() {
+    try {
+        if (FileGetSize(A_ScriptDir "\macro.log") > 2 * 1024 * 1024)
+            FileMove(A_ScriptDir "\macro.log", A_ScriptDir "\macro.old.log", 1)
+    }
+}
+
+LogUnexpectedError(e, mode) {
+    global LastErrorNotifyTick
+    try Log("ERROR " e.Message " · " e.What " · line " e.Line (e.Extra != "" ? " · " e.Extra : ""))
+    try SetStatus("⚠ ERROR · SEE MACRO.LOG", "F85149")
+    if (A_TickCount - LastErrorNotifyTick > 600000) {
+        LastErrorNotifyTick := A_TickCount
+        try Notify("⚠ Unexpected error: " e.Message " (line " e.Line "), see macro.log")
+    }
+    return 1
+}
+
+PauseMacro(reason) {
+    global IsRunning := false
+    BtnToggle.Text := "▶  START"
+    SetStatus("■ " reason, "F85149")
+    Log("Macro paused: " reason)
+    Notify("⏸ Macro paused: " reason)
+    PlayBeep(300, 300)
+}
+
+WaitAlive(ms) {
+    start := A_TickCount
+    while (A_TickCount - start < ms) {
+        if !ActionAlive()
+            return false
+        Sleep(250)
+    }
+    return ActionAlive()
+}
+
+RobuxPromptBlocks() {
+    global LastRobuxScanTick
+    if RobuxGuardTripped
+        return true
+    if (!RobuxGuardEnabled || WizardRunning || A_TickCount - LastRobuxScanTick < 450)
+        return false
+    LastRobuxScanTick := A_TickCount
+    rc := RobloxClient()
+    if (!rc.hwnd || rc.w < 200 || rc.h < 150)
+        return false
+    try grab := ScreenGrab.Capture(rc.x, rc.y, rc.w, rc.h)
+    catch
+        return false
+    btn := RobuxPrompt.Find(grab)
+    if !IsObject(btn)
+        return false
+    CloseRobuxPrompt(rc, grab, btn)
+    return true
+}
+
+CloseRobuxPrompt(rc, grab, btn) {
+    global RobuxGuardTripped := true, RobuxPromptClosed
+    Log("⚠ Robux pop-up detected (Buy button " btn.w "x" btn.h " at " btn.x "," btn.y "): every click stopped, closing it with its X, Buy is never clicked")
+    Notify("🛡 Robux pop-up detected: clicks stopped, closing it with its X (Buy is never clicked).")
+    SetStatus("⚠ ROBUX POP-UP · CLOSING IT", "F85149")
+    Loop 3 {
+        xy := RobuxPrompt.CloseButton(grab, btn)
+        MouseMove(rc.x + xy.x, rc.y + xy.y, 3)
+        Sleep(150)
+        Click(rc.x + xy.x, rc.y + xy.y)
+        Sleep(900)
+        try grab := ScreenGrab.Capture(rc.x, rc.y, rc.w, rc.h)
+        catch
+            break
+        if !IsObject(found := RobuxPrompt.Find(grab)) {
+            RobuxPromptClosed := true
+            Log("Robux pop-up closed (try " A_Index ")")
+            SetStatus("ROBUX POP-UP CLOSED", "FFB347")
+            return true
+        }
+        btn := found
+    }
+    PauseMacro("CLOSE THE ROBUX POP-UP (NOT BUY)")
+    return false
+}
+
+FindMenuCross() {
+    global MenuCrossKnown
+    try cross := MenuCross.Find(ScreenGrab.CaptureWindow(RobloxClient().hwnd))
+    catch
+        return ""
+    if (IsObject(cross) && !MenuCrossKnown) {
+        MenuCrossKnown := 1
+        IniWrite(1, IniPath, "Routine", "MenuCrossKnown")
+    }
+    return cross
+}
+
+CloseMenus() {
+    Loop 8 {
+        cross := FindMenuCross()
+        if !IsObject(cross)
+            return true
+        Sleep(400)
+        still := FindMenuCross()
+        if (!IsObject(still) || Abs(still.x - cross.x) > 4 || Abs(still.y - cross.y) > 4)
+            continue
+        RobuxPromptBlocks()
+        if (!IsExecutingShop || !(IsRunning || ManualAction) || (RobuxGuardTripped && !RobuxPromptClosed) || !RobloxInFront())
+            return false
+        rc := RobloxClient()
+        Log("Closing an open menu with its red cross (" cross.x "," cross.y ")")
+        MouseMove(rc.x + cross.x, rc.y + cross.y, 3)
+        Sleep(150)
+        Click(rc.x + cross.x, rc.y + cross.y)
+        Sleep(900)
+    }
+    return !IsObject(FindMenuCross())
+}
+
+PrepareScreen() {
+    global RobuxGuardTripped, RobuxPromptClosed
+    if (!ActionAlive() && !RobuxPromptClosed)
+        return false
+    RobuxGuardTripped := false, RobuxPromptClosed := false
+    if CloseMenus()
+        return ActionAlive()
+    Log("A menu is open and could not be closed, the action is skipped")
+    return false
+}
+
+FinishAction(didSwitch) {
+    CloseMenus()
+    LeaveRoblox(didSwitch)
+    EndAction()
+    SetTimer(RestoreStatus, -8000)
+    if IsObject(LastCross)
+        SetTimer(CheckLeftoverMenu, -25000)
+}
+
+CheckLeftoverMenu() {
+    if (!IsRunning || IsExecutingShop || !IsObject(LastCross))
+        return
+    cross := FindMenuCross()
+    if (!IsObject(cross) || Abs(cross.x - LastCross.x) > 12 || Abs(cross.y - LastCross.y) > 12 || !BeginAction())
+        return
+    didSwitch := EnterRoblox()
+    Log("The menu is back after the visit (cutscene?), closing it")
+    try CloseMenus()
+    finally {
+        LeaveRoblox(didSwitch)
+        EndAction()
+    }
+}
+
+RestoreStatus() {
+    if (IsRunning && !IsExecutingShop)
+        ResumeFishing()
 }
 
 ResumeFishing() {
@@ -446,7 +747,7 @@ IsRecorded(section, key) => IniRead(IniPath, section, key, "") != ""
 
 TimerSecondTick() {
     global LastBoostCycle, LastSeleneCycle, SeleneActive
-    global LastOcrCheckTick, LastAntiAfkTick, LastRebirthTick, LastAutoFishTick
+    global LastOcrCheckTick, LastAntiAfkTick, LastAutoFishTick, LastConnectionCheckTick, IsExecutingShop, LastUpdateCheckTick
 
     curHour := Integer(A_Hour), curMin := Integer(A_Min), curSec := Integer(A_Sec)
     idle := IsRunning && !IsExecutingShop
@@ -489,10 +790,13 @@ TimerSecondTick() {
     }
 
     if EnableRodAbility
-        UpdateRodAbility(idle, Mod(curSec, 2) = 0)
+        UpdateRodAbility(idle, curSec)
 
     if (IsHallowsEveActive && HallowsEndTick)
         SetHallowsHud(true)
+
+    if (Mod(curSec, 20) = 0 && !IsExecutingShop)
+        RedrawWidget()
 
     nowTick := A_TickCount
 
@@ -511,10 +815,232 @@ TimerSecondTick() {
         DoAntiAfkJump()
     }
 
-    if (EnableAutoRebirth && idle && nowTick - LastRebirthTick >= RebirthIntervalMinutes * 60000) {
-        LastRebirthTick := nowTick
-        SetTimer(DoAutoRebirthSequence, -50)
+    if (EnableAutoRebirth && idle && Mod(curSec, 10) = 5)
+        CheckRebirth()
+
+    if (EnableUpdateCheck && !IsRunning && !IsExecutingShop && nowTick - LastUpdateCheckTick >= 3 * 3600000) {
+        LastUpdateCheckTick := nowTick
+        CheckForUpdate()
     }
+
+    if (nowTick - LastConnectionCheckTick >= 5000) {
+        LastConnectionCheckTick := nowTick
+        CheckConnection()
+    }
+
+    if (IsExecutingShop && !WizardRunning && !RejoinActive && nowTick - ActionStartTick > 180000) {
+        IsExecutingShop := false
+        WinSetExStyle("-0x20", WidgetGui)
+        Log("Watchdog: an action was still running after 3 min, it was cancelled")
+        ResumeFishing()
+    }
+}
+
+RejoinUrl() {
+    place := Trim(IniRead(IniPath, "Rejoin", "PlaceId", ""))
+    if !RegExMatch(place, "^\d{5,}$")
+        place := LogWatch.placeId != "" ? LogWatch.placeId : DefaultPlaceId
+    link := Trim(IniRead(IniPath, "Rejoin", "ServerLink", ""))
+    if RegExMatch(link, "i)privateServerLinkCode=([\w-]+)", &m)
+        return "roblox://experiences/start?placeId=" place "&linkCode=" m[1]
+    if RegExMatch(link, "i)share\?code=(\w+)", &m)
+        return "roblox://navigation/share_links?code=" m[1] "&type=Server"
+    return "roblox://experiences/start?placeId=" place
+}
+
+CheckConnection() {
+    global LastDialogCheckTick, DisconnectSeen
+    LogWatch.Poll()
+    if (!EnableAutoRejoin || !IsRunning || IsExecutingShop || RejoinActive)
+        return
+    if !ProcessExist("RobloxPlayerBeta.exe") {
+        if (LogWatch.file != "" && InStr("in joining disconnected", LogWatch.state) && LogWatch.state != "")
+            StartRejoin("Roblox closed by itself")
+        else
+            PauseMacro("ROBLOX IS CLOSED")
+        return
+    }
+    if (LogWatch.state != "disconnected" && A_TickCount - LastDialogCheckTick < 15000)
+        return
+    LastDialogCheckTick := A_TickCount
+    DisconnectSeen := DisconnectScreenShown() ? DisconnectSeen + 1 : 0
+    if (DisconnectSeen >= 2) {
+        DisconnectSeen := 0
+        StartRejoin(LogWatch.reason != "" ? "Disconnected screen, error " LogWatch.reason : "Disconnected screen")
+    }
+}
+
+RobloxWindowAny() {
+    DetectHiddenWindows(true)
+    hwnd := WinExist("ahk_exe RobloxPlayerBeta.exe ahk_class WINDOWSCLIENT")
+    DetectHiddenWindows(false)
+    return hwnd
+}
+
+DisconnectScreenShown() {
+    hwnd := RobloxWindowAny()
+    if !hwnd
+        return false
+    try return IsObject(DisconnectDialog.FindReconnect(ScreenGrab.CaptureWindow(hwnd)))
+    return false
+}
+
+EventName(det) {
+    if RegExMatch(det.method, "^Hell's Gates")
+        return "Hell's Gates"
+    if RegExMatch(det.method, "^Other event \((.+)\)$", &m)
+        return m[1]
+    return ""
+}
+
+NoteOtherEvent(name) {
+    global OtherEvent, OtherEventTick
+    static announced := Map("Hell's Gates", "🔥", "Forgotten Ruins", "🏛", "Abyss", "🌊", "Starfall", "🌠")
+    if (name = "")
+        return
+    if (!EventSeenTick.Has(name) || A_TickCount - EventSeenTick[name] > 60000) {
+        Log("Event on screen: " name " (not Hallows Eve, the event character stays away)")
+        if announced.Has(name)
+            Notify(announced[name] " " name " started (the event character stays away).")
+    }
+    EventSeenTick[name] := A_TickCount
+    OtherEvent := name, OtherEventTick := A_TickCount
+}
+
+CaptureEventFrame(eventName) {
+    global LastCaptureTick
+    if (!EnableEventCaptures || A_TickCount - LastCaptureTick < 3000)
+        return
+    LastCaptureTick := A_TickCount
+    hwnd := RobloxWindowAny()
+    if !hwnd
+        return
+    dir := A_ScriptDir "\captures"
+    try {
+        DirCreate(dir)
+        ScreenGrab.CaptureWindow(hwnd).SaveJpeg(dir "\" RegExReplace(eventName, "[^A-Za-z]", "") "_" FormatTime(, "yyyyMMdd_HHmmss") ".jpg", 70)
+        files := []
+        Loop Files dir "\*.jpg"
+            files.Push(A_LoopFileTimeModified "|" A_LoopFileFullPath)
+        if (files.Length > 150) {
+            sorted := ""
+            for f in files
+                sorted .= f "`n"
+            for line in StrSplit(Sort(RTrim(sorted, "`n")), "`n") {
+                if (A_Index > files.Length - 150)
+                    break
+                FileDelete(StrSplit(line, "|")[2])
+            }
+        }
+    }
+}
+
+StartRejoin(why) {
+    global RejoinTimes
+    recent := []
+    for tick in RejoinTimes
+        if (A_TickCount - tick < 1800000)
+            recent.Push(tick)
+    RejoinTimes := recent
+    if (RejoinTimes.Length >= 5) {
+        PauseMacro("5 REJOINS IN 30 MIN · CHECK ROBLOX")
+        return
+    }
+    RejoinTimes.Push(A_TickCount)
+    Log("Connection lost (" why "): rejoining")
+    Notify("🔁 Connection lost (" why "): rejoining.")
+    SetTimer(RunRejoin, -10)
+}
+
+RunRejoin() {
+    global RejoinActive := true
+    if !BeginAction() {
+        RejoinActive := false
+        return
+    }
+    try {
+        for i, waitS in [0, 20, 45, 90] {
+            if (waitS) {
+                SetStatus("REJOIN FAILED · RETRY IN " waitS " S", "FFB347")
+                if !WaitAlive(waitS * 1000)
+                    return
+            }
+            SetStatus("REJOINING · TRY " i "/4", "D29922")
+            if RejoinOnce() {
+                Log("Rejoined the game (try " i ")")
+                Notify("✅ Back in the game (try " i "). Stand next to the shop NPC again for the shops.")
+                ResetAfterRejoin()
+                return
+            }
+            if !ActionAlive()
+                return
+            Log("Rejoin try " i " did not reach the game")
+        }
+        PauseMacro("REJOIN FAILED 4 TIMES")
+    } finally {
+        RejoinActive := false
+        EndAction()
+    }
+}
+
+PressReconnect() {
+    rc := RobloxClient()
+    if (!rc.hwnd || rc.w < 300)
+        return false
+    ActivateRoblox()
+    Sleep(300)
+    btn := ""
+    try btn := DisconnectDialog.FindReconnect(ScreenGrab.CaptureWindow(rc.hwnd))
+    if !IsObject(btn)
+        return false
+    Log("Rejoin: pressing Roblox's Reconnect button")
+    ClickAt(rc, btn.x / rc.w, btn.y / rc.h)
+    return true
+}
+
+WaitForGame(ms, oldFile, sinceUtc) {
+    start := A_TickCount
+    while (A_TickCount - start < ms) {
+        if !WaitAlive(1000)
+            return false
+        LogWatch.Poll()
+        if (LogWatch.state = "in" && ProcessExist("RobloxPlayerBeta.exe") && (LogWatch.file != oldFile || DateDiff(LogWatch.since, sinceUtc, "Seconds") >= -2))
+            return WaitAlive(10000)
+    }
+    return false
+}
+
+RejoinOnce() {
+    clickUtc := A_NowUTC
+    if (PressReconnect() && WaitForGame(60000, LogWatch.file, clickUtc))
+        return true
+    if !ActionAlive()
+        return false
+    Log("Rejoin: restarting Roblox with " RejoinUrl())
+    Loop 5 {
+        if !ProcessExist("RobloxPlayerBeta.exe")
+            break
+        ProcessClose("RobloxPlayerBeta.exe")
+        Sleep(800)
+    }
+    if !WaitAlive(3000)
+        return false
+    oldFile := LogWatch.file
+    try Run(RejoinUrl())
+    catch as e {
+        Log("Rejoin: cannot open the Roblox link (" e.Message ")")
+        return false
+    }
+    return WaitForGame(150000, oldFile, "20000101000000")
+}
+
+ResetAfterRejoin() {
+    global EventCharOut := false, IsHallowsEveActive := false, HallowsEndTick := 0, HallowsEveMissCount := 0
+    global AutoFishOffCount := 0, AutoFishHiddenCount := 0, LastAutoFishTick := 0, LastAntiAfkTick := A_TickCount
+    global BannerCache := {print: "", det: "", tick: 0}
+    SetHallowsHud(false)
+    ResumeFishing()
+    Log("After a rejoin the character is back at spawn: Click to Fish brings it to the water, stand next to the shop NPC again for the shops")
 }
 
 GetAutoFish() {
@@ -619,53 +1145,83 @@ CheckAutoFish() {
     }
 }
 
+CaptureRoblox(x, y, w, h) {
+    rc := RobloxClient()
+    if (!rc.hwnd || WinGetProcessName(rc.hwnd) != "RobloxPlayerBeta.exe" && WinGetTitle(rc.hwnd) != "Roblox")
+        throw Error("Roblox is not open")
+    try {
+        grab := ScreenGrab.CaptureWindow(rc.hwnd).Crop(x - rc.x, y - rc.y, w, h)
+        if !grab.IsBlack()
+            return grab
+    }
+    if !WinActive(rc.hwnd)
+        throw Error("Roblox cannot be read behind another window")
+    return ScreenGrab.Capture(x, y, w, h)
+}
+
 DetectHallowsEveInRect(screenX, screenY, screenW, screenH) {
     assetPath := A_ScriptDir "\assets\hallows_eve.png"
-    if FileExist(assetPath) {
+    if (FileExist(assetPath) && WinActive(RobloxClient().hwnd)) {
         if ImageSearch(&fX, &fY, screenX, screenY, screenX + screenW, screenY + screenH, "*40 " assetPath)
             return {found: true, method: "ImageSearch", text: "[Matched assets\hallows_eve.png]"}
     }
 
+    try bitmap := CaptureRoblox(screenX, screenY, screenW, screenH).ToBitmap()
+    catch as e
+        return {found: false, method: e.Message, text: ""}
     allText := ""
     for opts in [{scale: 1.0}, {scale: 1.0, grayscale: 1}, {scale: 1.4}, {scale: 1.0, monochrome: 150}, {scale: 1.0, invertcolors: 1}] {
         try {
-            r := OCR.FromRect(screenX, screenY, screenW, screenH, opts)
+            r := OCR.FromBitmap(bitmap, opts)
             if (r && r.Text != "")
                 allText .= r.Text " `n"
         }
     }
+    DllCall("DeleteObject", "ptr", bitmap)
     return ClassifyEventText(allText)
 }
 
+HasBannerText(squashed) => RegExMatch(squashed, "dur[ae]t|tlmeleft|hlghe|mut[a-z]{0,2}ted|boosted|llkely|turned") > 0
+
 ClassifyEventText(allText) {
     squashed := SquashOcr(allText)
+    result(found, method) => {found: found, method: method, text: allText}
 
-    if RegExMatch(squashed, "g[ae]te|nightmare|gems|f[a-z]?[lt]{1,2}ing|[ob]lood|luckand|boosted", &hell)
-        return {found: false, method: "Hell's Gates (" hell[0] ")", text: allText, hasTitle: false, hasDesc: false}
+    if !HasBannerText(squashed)
+        return result(false, "No event banner")
 
-    hasDraculaMechanic := (InStr(squashed, "dracul") || InStr(squashed, "racula"))
-        && (InStr(squashed, "turn") || InStr(squashed, "held") || InStr(squashed, "character"))
-    if hasDraculaMechanic
-        return {found: true, method: "OCR · Dracula description", text: allText, hasTitle: false, hasDesc: true}
+    if RegExMatch(squashed, "turnedl|beturn")
+        return result(true, "OCR · be Turned into")
+    if InStr(squashed, "hallows")
+        return result(true, "OCR · Hallows title")
 
-    otherEvents := [
-        "collide", "heaven", "angelic",
-        "hell's gate", "hells gate", "hell's", "hells",
-        "starfall", "sakura", "sub zero", "blizzard", "thunder",
-        "sweet dream", "slime rain", "slime shower", "toxic waste", "forgotten ruin",
-        "sad ending", "complex matrix", "cyberspace", "dreamspace",
-        "lucrative", "realization", "limerence", "broken thought", "eclipse",
-        "lunar", "solar", "blood moon", "blood", "radioactive", "foggy", "acid rain",
-        "lucky river", "river"
+    if RegExMatch(squashed, "g[ae]tes", &hell)
+        return result(false, "Hell's Gates (" hell[0] ")")
+    if RegExMatch(squashed, "coll+de|heaven|angel")
+        return result(false, "Other event (Heaven's Collide)")
+    if (RegExMatch(squashed, "f[a-z]?[lt]{1,3}ng", &hell) && InStr(squashed, "hlghe"))
+        return result(false, "Hell's Gates (" hell[0] ")")
+
+    withoutMutations := RegExReplace(squashed, "hlghe.{0,120}?mut[a-z]{0,2}ted", " ")
+    for ev in [
+        ["hells", "Hell's Gates"], ["starfall", "Starfall"], ["star goddess", "Starfall"], ["descended", "Starfall"], ["every minute", "Starfall"],
+        ["forgotten ruin", "Forgotten Ruins"], ["buried", "Forgotten Ruins"], ["remembers", "Forgotten Ruins"], ["abyss", "Abyss"],
+        ["sakura", "Sakura"], ["sub zer", "Sub Zero"], ["blizzard", "Blizzard"], ["ng can get frozen", "Blizzard"], ["can get frozen", "Sub Zero"],
+        ["thunder", "Thunder"], ["lightning turns", "Thunder"], ["sweet dream", "Sweet Dream"],
+        ["slime rain", "Slime Rain"], ["slime shower", "Slime Rain"], ["turn party", "Party"], ["toxic waste", "Toxic Waste"],
+        ["sad ending", "Sad Ending"], ["complex matrix", "Complex Matrix"], ["cyberspace", "Cyberspace"], ["dreamspace", "Dreamspace"], ["dreamer", "Dreamspace"],
+        ["lucrative", "Lucrative Realization"], ["realization", "Realization"], ["realized", "Realization"], ["limerence", "Limerence"], ["broken thought", "Broken Thought"],
+        ["eclipse", "Eclipse"], ["lunar", "Lunar"], ["solar", "Solar"], ["blood moon", "Blood Moon"], ["radioactive", "Radioactive"], ["foggy", "Foggy"],
+        ["acid rain", "Acid Rain"], ["lucky river", "Lucky River"], ["river", "River"]
     ]
-    for ev in otherEvents {
-        if InStr(squashed, SquashOcr(ev))
-            return {found: false, method: "Other event (" ev ")", text: allText, hasTitle: false, hasDesc: false}
-    }
+        if InStr(withoutMutations, SquashOcr(ev[1]))
+            return result(false, "Other event (" ev[2] ")")
 
-    if InStr(squashed, "hallow")
-        return {found: true, method: "OCR · Hallows title", text: allText, hasTitle: true, hasDesc: false}
-    return {found: false, method: "Multi-Pass OCR", text: allText, hasTitle: false, hasDesc: false}
+    if InStr(squashed, "artyfr")
+        return result(false, "Other event (Lunar)")
+    if InStr(squashed, "solar")
+        return result(false, "Other event (Solar)")
+    return result(false, "Multi-Pass OCR")
 }
 
 SquashOcr(text) => RegExReplace(RegExReplace(RegExReplace(StrLower(text), "[1i|!]", "l"), "0", "o"), "[^a-z]")
@@ -674,7 +1230,7 @@ EventRect(rc) =>({x: rc.x + Integer(rc.w * EventRatioX), y: rc.y + Integer(rc.h 
 
 HallowsActiveText() => "🎃 ACTIVE" (HallowsLeftSeconds() ? " · " FormatMMSS(HallowsLeftSeconds()) : IsRunning ? " (Slot " EventCharSlot ")" : "")
 
-HallowsInactiveText() => (NormalCharSlot > 0 && NormalCharSlot != EventCharSlot) ? "● INACTIVE (Slot " NormalCharSlot ")" : "● INACTIVE"
+HallowsInactiveText() => (OtherEvent != "" && A_TickCount - OtherEventTick < 8000) ? (OtherEvent = "Hell's Gates" ? "🔥 " : "◌ ") StrUpper(OtherEvent) : (NormalCharSlot > 0 && NormalCharSlot != EventCharSlot) ? "● INACTIVE (Slot " NormalCharSlot ")" : "● INACTIVE"
 
 SetHallowsHud(active) {
     TxtHallowsEveStatus.Text := active ? HallowsActiveText() : HallowsInactiveText()
@@ -685,29 +1241,13 @@ ParseEventDuration(text) {
     best := 0
     pos := 1
     lower := StrLower(text)
-    while (pos := RegExMatch(lower, "dura\w*\W{0,3}(\d{1,2})\s*[:.;]\s*(\d{2})", &m, pos)) {
+    while (pos := RegExMatch(lower, "(?:dura\w*|left)\W{0,3}(\d{1,2})\s*[:.;]\s*(\d{2})", &m, pos)) {
         secs := Integer(m[1]) * 60 + Integer(m[2])
         if (Integer(m[2]) < 60 && secs > 0 && secs <= 900)
             best := Max(best, secs)
         pos += m.Len
     }
     return best
-}
-
-GetEventSlot() {
-    parts := StrSplit(IniRead(IniPath, "Routine", "EventSlot", ""), ",", " `t")
-    if (parts.Length != 4 || !IsNumber(parts[1]) || !IsNumber(parts[2]) || !IsInteger(parts[3]) || !IsInteger(parts[4]))
-        return ""
-    return {x: Float(parts[1]), y: Float(parts[2]), out: Integer(parts[3]), away: Integer(parts[4])}
-}
-
-EventCharState(rc, slot) {
-    color := SampleArea(rc, slot)
-    dOut := ColorDist(color, slot.out)
-    dAway := ColorDist(color, slot.away)
-    if (Min(dOut, dAway) > Max(AutoFishColorTolerance, ColorDist(slot.out, slot.away) * 0.45))
-        return "unknown"
-    return dOut <= dAway ? "out" : "away"
 }
 
 FocusRoblox() {
@@ -723,43 +1263,127 @@ FocusRoblox() {
     return false
 }
 
-PressEventKey(wantOut) {
-    Sleep(120)
-    PressHotbarSlot(wantOut || NormalCharSlot <= 0 || NormalCharSlot = EventCharSlot ? EventCharSlot : NormalCharSlot)
+EventKey(wantOut) => (wantOut || NormalCharSlot <= 0) ? EventCharSlot : NormalCharSlot
+
+PressEventKey(slotNum) {
+    Loop 2 {
+        if !FocusRoblox()
+            return false
+        Sleep(250)
+        if WinActive("ahk_id " RobloxClient().hwnd) {
+            PressHotbarSlot(slotNum)
+            return true
+        }
+    }
+    return false
+}
+
+HotbarSlotX() {
+    global HotbarSeen, HotbarPricesSeen
+    try grab := ScreenGrab.CaptureWindow(RobloxClient().hwnd)
+    catch
+        return -1
+    slot := HotbarSlot.Find(grab)
+    if !IsObject(slot)
+        return (HotbarPricesSeen && !HotbarSlot.HasPrices(grab)) ? -1 : 0
+    HotbarSeen := true
+    HotbarPricesSeen := HotbarSlot.HasPrices(grab)
+    return slot.x
+}
+
+SameSlot(a, b) => (a > 0) = (b > 0) && Abs(a - b) <= 20
+
+StableSlotX() {
+    last := HotbarSlotX()
+    Loop 8 {
+        Sleep(150)
+        x := HotbarSlotX()
+        if (x >= 0 && last >= 0 && SameSlot(x, last))
+            return x
+        last := x
+    }
+    return -1
+}
+
+WaitSlotChange(before) {
+    start := A_TickCount
+    while (A_TickCount - start < 2500) {
+        x := StableSlotX()
+        if (x >= 0 && !SameSlot(x, before))
+            return x
+    }
+    return StableSlotX()
 }
 
 SetEventChar(wantOut) {
+    static busy := false
+    if busy
+        return "busy"
+    busy := true
+    try
+        return MoveEventChar(wantOut)
+    finally
+        busy := false
+}
+
+MoveEventChar(wantOut) {
     global EventCharOut
-    slot := GetEventSlot()
-    if !IsObject(slot) {
-        if (wantOut = EventCharOut || !FocusRoblox())
-            return
-        PressEventKey(wantOut)
-        EventCharOut := wantOut
-        Log(wantOut ? "Hallows Eve: event character OUT" : "Hallows Eve: event character AWAY")
-        return
+    key := EventKey(wantOut)
+    holdSlot := wantOut || key != EventCharSlot
+    switching := wantOut != EventCharOut
+    if (!switching && !wantOut && (holdSlot || A_TickCount >= HallowsAwayUntil))
+        return "idle"
+    label := "Hallows Eve: event character " (wantOut ? "OUT" : "AWAY")
+    x := StableSlotX()
+    if (x < 0 && HotbarSeen)
+        return "failed"
+    x := Max(x, 0)
+    if (!switching && (!HotbarSeen || (x > 0) = holdSlot))
+        return "idle"
+    if (HotbarSeen && !holdSlot && x = 0) {
+        EventCharOut := false
+        Log(label " (already, seen on the hotbar)")
+        return "seen"
     }
-    rc := RobloxClient()
-    Loop 3 {
-        state := EventCharState(rc, slot)
-        if (state = (wantOut ? "out" : "away")) {
-            if (EventCharOut != wantOut)
-                Log(wantOut ? "Hallows Eve: event character OUT (seen on the hotbar)" : "Hallows Eve: event character AWAY (seen on the hotbar)")
+    Loop 4 {
+        if (!IsRunning || !PressEventKey(key))
+            return "failed"
+        before := x
+        x := WaitSlotChange(before)
+        if !HotbarSeen {
             EventCharOut := wantOut
-            return
+            Log(label " (no selected slot seen on the hotbar, key pressed once)")
+            return "blind"
         }
-        if (state = "unknown" || !FocusRoblox())
-            return
-        PressEventKey(wantOut)
-        Sleep(700)
+        if (x < 0)
+            return "failed"
+        if (holdSlot ? x > 0 && !SameSlot(x, before) : x = 0) {
+            EventCharOut := wantOut
+            Log(label " (seen on the hotbar" (A_Index > 1 ? " after " A_Index " presses)" : ")"))
+            return "seen"
+        }
     }
-    Log("Hallows Eve: the event character is still " (wantOut ? "away" : "out") " after 3 key presses")
+    if !wantOut
+        EventCharOut := true
+    Log("Hallows Eve: the event character is still " (wantOut ? "away" : "out") " after 4 key presses, trying again at the next check")
+    return "failed"
+}
+
+EventCharReport(wantOut, result) {
+    switch result {
+        case "paused": return "the macro is paused, the event character was not touched."
+        case "seen": return "the event character is " (wantOut ? "out" : "put away") " (checked on the hotbar)."
+        case "idle": return "the event character was already " (wantOut ? "out." : "away.")
+        case "blind": return "its key was pressed once, but the hotbar could not be checked."
+        default: return "the event character is not " (wantOut ? "out yet, the macro keeps trying." : "put away yet, the macro keeps trying for 1 minute.")
+    }
 }
 
 HallowsLeftSeconds() => HallowsEndTick ? Max(0, (HallowsEndTick - A_TickCount) // 1000) : 0
 
 CheckHallowsEveEvent() {
     global IsHallowsEveActive, HallowsEveMissCount, HallowsEndTick, HallowsAwayUntil
+    static awayPending := false
     if (!EnableHallowsEve || IsExecutingShop)
         return
 
@@ -770,25 +1394,44 @@ CheckHallowsEveEvent() {
     if (r.w <= 10 || r.h <= 10)
         return
 
-    det := DetectHallowsEveInRect(r.x, r.y, r.w, r.h)
+    det := DetectHallowsEveCached(r)
+    NoteOtherEvent(EventName(det))
+    if (det.found || EventName(det) = "Hell's Gates")
+        CaptureEventFrame(det.found ? "Hallows Eve" : "Hell's Gates")
+    if (!IsHallowsEveActive && !det.found)
+        SetHallowsHud(false)
 
     if det.found {
         HallowsEveMissCount := 0
-        if (secs := ParseEventDuration(det.text))
+        secs := det.cached ? 0 : ParseEventDuration(det.text)
+        if secs
             HallowsEndTick := A_TickCount + (secs + 3) * 1000
-        if !IsHallowsEveActive {
+        awayPending := false
+        starting := !IsHallowsEveActive
+        if starting {
             IsHallowsEveActive := true
             SetHallowsHud(true)
             Log("Hallows Eve detected via " det.method (secs ? " (" FormatMMSS(secs) " left)" : "") " | OCR: " SubStr(RegExReplace(det.text, "\s+", " "), 1, 300))
         }
-        if IsRunning
-            SetEventChar(true)
+        result := IsRunning ? SetEventChar(true) : "paused"
+        if starting
+            Notify("🎃 Hallows Eve started" (secs ? ", " FormatMMSS(secs) " left" : "") ": " EventCharReport(true, result))
         return
     }
 
     if !IsHallowsEveActive {
-        if (IsRunning && A_TickCount < HallowsAwayUntil)
-            SetEventChar(false)
+        if (IsRunning && A_TickCount < HallowsAwayUntil) {
+            if (SetEventChar(false) = "failed")
+                awayPending := awayPending || EventCharOut
+            else if (awayPending && !EventCharOut) {
+                awayPending := false
+                Notify("🎃 The event character is now put away.")
+            }
+        } else if (awayPending && A_TickCount >= HallowsAwayUntil) {
+            awayPending := false
+            Log("Hallows Eve: the event character could not be put away")
+            Notify("⚠ The event character could not be put away: check your hotbar.")
+        }
         return
     }
     if (HallowsLeftSeconds() > 0)
@@ -802,8 +1445,46 @@ CheckHallowsEveEvent() {
     HallowsAwayUntil := A_TickCount + 60000
     SetHallowsHud(false)
     Log("Hallows Eve ended")
-    if IsRunning
-        SetEventChar(false)
+    result := IsRunning ? SetEventChar(false) : "paused"
+    awayPending := result = "failed" || result = "busy"
+    Notify("🎃 Hallows Eve ended: " EventCharReport(false, result))
+}
+
+DetectHallowsEveCached(r) {
+    global BannerCache, OcrRuns, OcrSkips
+    static titleTick := -10000
+    print := ""
+    try print := CaptureRoblox(r.x, r.y, r.w, r.h).Fingerprint(12, 4)
+    if (IsObject(BannerCache.det) && BannerCache.det.method != "Multi-Pass OCR" && A_TickCount - BannerCache.tick < (BannerCache.det.method = "No event banner" ? 10000 : 30000) && ScreenGrab.SameFingerprint(print, BannerCache.print)) {
+        OcrSkips++
+        det := BannerCache.det.Clone()
+        det.cached := true
+        return det
+    }
+    det := DetectHallowsEveInRect(r.x, r.y, r.w, r.h)
+    if (det.method = "Multi-Pass OCR" && A_TickCount - titleTick > 10000) {
+        titleTick := A_TickCount
+        det := TitleShapeBackup(det)
+    }
+    det.cached := false
+    OcrRuns++
+    BannerCache := {print: print, det: det, tick: A_TickCount}
+    return det
+}
+
+TitleShapeBackup(det) {
+    global LastTitleScore
+    rc := RobloxClient()
+    if (!rc.hwnd || rc.w < 300 || !IsObject(TitleMatch.Mask))
+        return det
+    reg := TitleMatch.Region(rc.w, rc.h)
+    try score := TitleMatch.ScoreRegion(CaptureRoblox(rc.x + reg.x, rc.y + reg.y, reg.w, reg.h), reg.s)
+    catch
+        return det
+    LastTitleScore := Round(score, 2)
+    if (score < TitleMatch.Threshold)
+        return det
+    return {found: true, method: "Backup · Hallows title shape (" Round(score, 2) ")", text: det.text}
 }
 
 ShowOcrResult(title, header, rect, det) {
@@ -874,9 +1555,36 @@ AbilityButtonReady() {
     return ColorDist(SampleArea(rc, ab), ab.color) <= AutoFishColorTolerance
 }
 
-UpdateRodAbility(idle, checkButton) {
+SyncAbilityTimer() {
+    global RodAbilityReadyTick, AbilityDueTick, AbilitySyncTick
+    rc := RobloxClient()
+    if (!rc.hwnd || rc.w < 200)
+        return false
+    ab := GetAbilityButton()
+    x := IsObject(ab) ? ab.x : 0.9604, y := IsObject(ab) ? ab.y : 0.8185
+    try seen := AbilityTimer.Read(CaptureRoblox(rc.x + Integer(rc.w * (x - 0.04)), rc.y + Integer(rc.h * (y - 0.035)), Integer(rc.w * 0.08), Integer(rc.h * 0.07)))
+    catch
+        return false
+    if !IsObject(seen)
+        return false
+    if seen.ready
+        return WinActive("ahk_id " rc.hwnd) != 0
+    due := A_TickCount + (seen.seconds + 1) * 1000
+    if (Abs(due - AbilityDueTick) <= 2500) {
+        AbilitySyncTick := A_TickCount
+        if (Abs(due - RodAbilityReadyTick) > 1500)
+            RodAbilityReadyTick := due
+    }
+    AbilityDueTick := due
+    return false
+}
+
+AbilityTimerLive() => A_TickCount - AbilitySyncTick < 12000 && RodAbilityReadyTick > A_TickCount
+
+UpdateRodAbility(idle, second) {
+    seenReady := !IsExecutingShop && Mod(second, 4) = 0 && SyncAbilityTimer()
     left := Max(0, (RodAbilityReadyTick - A_TickCount) // 1000)
-    ready := left = 0 || (checkButton && AbilityButtonReady())
+    ready := left = 0 || seenReady || (Mod(second, 2) = 0 && !AbilityTimerLive() && AbilityButtonReady())
     if (ready && idle) {
         TriggerRodAbility()
         RestartRodCooldown()
@@ -901,8 +1609,10 @@ ManualTriggerRodAbility() {
 PressHotbarSlot(slotNum) {
     if (slotNum <= 0)
         return
-    SetKeyDelay(50, 70)
-    Send("{" Format("sc{:03X}", slotNum + 1) "}")
+    key := Format("sc{:03X}", slotNum + 1)
+    Send("{" key " down}")
+    Sleep(150)
+    Send("{" key " up}")
 }
 
 StartFishingClick() {
@@ -930,30 +1640,172 @@ DoAntiAfkJump() {
     LeaveRoblox(didSwitch)
 }
 
-DoAutoRebirthSequence() {
-    global LastRebirthTick
+ParseMoney(text) {
+    static exponents := Map("K", 3, "M", 6, "B", 9, "T", 12, "Qa", 15, "Qd", 15, "Qi", 18, "Qn", 18, "Sx", 21, "Sp", 24, "Oc", 27, "No", 30, "Dc", 33)
+    text := RegExReplace(text, "i)(ash\s*[:;.•']*)\s+(?=\d)", "$1$$")
+    text := RegExReplace(text, "\s")
+    text := RegExReplace(text, "\*(?=\d)", "$$")
+    text := RegExReplace(text, "i)(?<=[\dOoIil|])Sw", "Sx")
+    pos := 1
+    while (pos := RegExMatch(text, "(?<=[$S{}])[\dOoIil|]+(?:[.,'][\dOoIil|]{1,2})?(?=(?i:Qa|Qd|Qi|Qn|Sx|Sp|Oc|No|Dc|K|M|B|T)(?![a-z]))", &m, pos)) {
+        digits := RegExReplace(RegExReplace(m[0], "[Oo]", "0"), "[Iil|]", "1")
+        text := SubStr(text, 1, pos - 1) digits SubStr(text, pos + m.Len)
+        pos += m.Len
+    }
+    if !RegExMatch(text, "i)(?:[$S{}][^\dA-Z]{0,2}(\d{1,3})|(?<!\d)\d(\d{3})(?=[.,']))(?:[.,'](\d{1,2}))?[^\dA-Z]{0,2}(Qa|Qd|Qi|Qn|Sx|Sp|Oc|No|Dc|K|M|B|T)(?![^\dA-Z]{0,2}[\dA-Z])", &m)
+        return ""
+    amount := Float((m[1] != "" ? m[1] : m[2]) "." (m[3] != "" ? m[3] : "0"))
+    unit := StrTitle(m[4])
+    power := 10.0 ** exponents[unit]
+    return amount > 0 ? {value: amount * power, amount: amount, unit: unit, power: power, text: MoneyText(amount, unit)} : ""
+}
+
+MoneyText(amount, unit) => "$" RTrim(RTrim(Format("{:.3f}", amount), "0"), ".") unit
+
+MoneyInBitmap(bitmap, zoom, label := "") {
+    votes := Map(), best := Map(), winner := ""
+    passes := label = "" ? [{scale: 2}, {scale: 1.5}, {scale: 2, invertcolors: 1}, {scale: 3}, {scale: 3, grayscale: 1}]
+        : [{scale: 1}, {scale: 1.25}, {scale: 2}, {scale: 1, grayscale: 1}, {scale: 4}]
+    for opts in passes {
+        opts.scale *= zoom
+        text := ""
+        try text := OCR.FromBitmap(bitmap, opts).Text
+        money := (label = "" || InStr(SquashOcr(text), label)) ? ParseMoney(text) : ""
+        if !IsObject(money)
+            continue
+        key := StrReplace(money.text, ".")
+        votes[key] := votes.Get(key, 0) + 1
+        if (!best.Has(key) || InStr(money.text, ".") && !InStr(best[key].text, "."))
+            best[key] := money
+        if (votes[key] >= 2 && (winner = "" || votes[key] > votes[winner]))
+            winner := key
+    }
+    return winner = "" ? "" : best[winner]
+}
+
+ReadMoney(rx, ry, rw, rh, label := "") {
+    rc := RobloxClient()
+    if (!rc.hwnd || rc.w < 200 || rc.h < 200)
+        return ""
+    try {
+        shot := CaptureRoblox(rc.x + Integer(rc.w * rx), rc.y + Integer(rc.h * ry), Integer(rc.w * rw), Integer(rc.h * rh))
+        bitmap := (label = "" ? shot.GreenText() : shot).ToBitmap()
+    } catch
+        return ""
+    money := MoneyInBitmap(bitmap, 1080 / rc.h, label)
+    DllCall("DeleteObject", "ptr", bitmap)
+    return money
+}
+
+ReadCash() => ReadMoney(0, 0.948, 0.20, 0.052)
+
+ReadRebirthPrice() => ReadMoney(0.38, 0.45, 0.24, 0.10, "rements")
+
+ReadSteady(read, tolerance) {
+    last := ""
+    Loop 6 {
+        money := read()
+        if IsObject(money) {
+            if (IsObject(last) && Abs(money.value / last.value - 1) <= tolerance)
+                return money
+            last := money
+        }
+        if !WaitAlive(300)
+            return ""
+    }
+    return ""
+}
+
+ReadRebirthNeed() {
+    need := ReadSteady(ReadRebirthPrice, 0)
+    return IsObject(need) ? AddRebirthMargin(need) : ""
+}
+
+AddRebirthMargin(need) {
+    RegExMatch(Format("{:.3f}", need.amount), "\.(\d*?)0*$", &shown)
+    goal := Round(need.amount + 10.0 ** Min(StrLen(Floor(need.amount)) - 3, -StrLen(shown[1])), 3)
+    need.target := goal * need.power * (1 - 1e-9)
+    need.targetText := MoneyText(goal, need.unit)
+    return need
+}
+
+CheckRebirth() {
+    global RebirthCash, RebirthCashMisses, RebirthTryTick, LastRebirthTick
+    cash := ReadCash()
+    if !IsRunning || IsExecutingShop
+        return
+    nowTick := A_TickCount
+    enough := false
+    if IsObject(cash) {
+        enough := IsObject(RebirthNeed) && cash.value >= RebirthNeed.target && IsObject(RebirthCash) && RebirthCash.value >= RebirthNeed.target * 0.8 && cash.value <= RebirthCash.value * 2
+        RebirthCash := cash
+    }
+    RebirthCashMisses := IsObject(cash) ? 0 : RebirthCashMisses + 1
+    interval := RebirthIntervalMinutes * 60000
+    wanted := IsObject(RebirthNeed) ? enough : IsObject(cash)
+    blind := nowTick - LastRebirthTick >= interval && (RebirthCashMisses >= 30 || RebirthNeedTries >= 3)
+    if !(blind || wanted && nowTick - RebirthTryTick >= 300000)
+        return
+    RebirthTryTick := nowTick
+    if blind
+        LastRebirthTick := nowTick
+    SetTimer(() => DoAutoRebirthSequence(blind), -50)
+}
+
+DoAutoRebirthSequence(blind := true) {
+    global LastRebirthTick, LastCross, RebirthNeed, RebirthNeedTries, RebirthRefused, RebirthTryTick
     if !BeginAction()
         return
     didSwitch := EnterRoblox()
+    LastCross := ""
     try {
         rc := RobloxClient()
-        if (rc.w < 200 || rc.h < 200)
+        if (rc.w < 200 || rc.h < 200 || !PrepareScreen())
             return
         SetStatus("AUTO-REBIRTH...", "FF9D00")
 
         p := GetPoint("Rebirth.Open")
         ClickAt(rc, p.x, p.y)
         Sleep(700)
-        if !ActionAlive()
-            return
+        LastCross := FindMenuCross()
+
+        need := ReadRebirthNeed()
+        cash := IsObject(need) ? ReadSteady(ReadCash, 0.01) : ""
+        RebirthNeed := need
+        RebirthNeedTries := IsObject(need) ? 0 : RebirthNeedTries + 1
+        known := IsObject(cash)
+        enough := known && cash.value >= need.target
+        after := ""
 
         p := GetPoint("Rebirth.Confirm")
-        ClickAt(rc, p.x, p.y)
-        Sleep(250)
-        if !ActionAlive()
+        clicks := enough || (blind && !known) ? 2 : 0
+        Loop clicks {
+            if !ActionAlive()
+                break
+            ClickAt(rc, p.x, p.y)
+            if !enough {
+                Sleep(250)
+                continue
+            }
+            if !WaitAlive(2000)
+                break
+            after := ReadSteady(ReadCash, 0.5)
+            if (!IsObject(after) || after.value < need.value)
+                break
+        }
+        alive := WaitAlive(clicks ? 2500 : 250)
+        RebirthRefused := enough && (RobuxGuardTripped || IsObject(after) && after.value >= need.value)
+        if (RobuxGuardTripped ? !RobuxPromptClosed : !alive)
             return
-        ClickAt(rc, p.x, p.y)
-        Sleep(400)
+        done := enough && IsObject(after) && after.value < need.value
+        if enough
+            RebirthNeed := ReadRebirthNeed()
+        if done
+            RebirthTryTick := 0
+        else if RebirthRefused
+            RebirthTryTick := A_TickCount
+        else if known
+            RebirthTryTick := A_TickCount - 240000
 
         p := GetPoint("Rebirth.Close")
         Loop 3 {
@@ -962,11 +1814,25 @@ DoAutoRebirthSequence() {
         }
 
         LastRebirthTick := A_TickCount
-        Log("Rebirth done")
+        if RobuxGuardTripped
+            Log("Rebirth: the Robux pop-up was closed and nothing was bought (usually not enough cash yet), closing the rebirth menu")
+        else if done
+            Log("Rebirth done: cash " cash.text " → " after.text " (price " need.text ")" (IsObject(RebirthNeed) ? ", next price " RebirthNeed.text : ""))
+        else if RebirthRefused
+            Log("Rebirth: not accepted with " cash.text " (price " need.text "), next try in 5 min")
+        else if enough
+            Log("Rebirth: clicked with " cash.text " (price " need.text "), the cash could not be read afterwards")
+        else if known
+            Log("Rebirth price " need.text ", cash " cash.text ": nothing clicked, the macro waits for " need.targetText)
+        else if !blind
+            Log("Rebirth: the price or the cash could not be read, nothing clicked")
+        else
+            Log("Rebirth clicked without reading the price and the cash" (MenuCrossKnown && !IsObject(LastCross) ? " (its menu was not seen)" : ""))
         ResumeFishing()
+        if (IsRunning && known && !enough)
+            SetStatus("REBIRTH AT " need.targetText, "7EE8C8")
     } finally {
-        LeaveRoblox(didSwitch)
-        EndAction()
+        FinishAction(didSwitch)
     }
 }
 
@@ -984,24 +1850,86 @@ ShopLooksOpen(rc, before) {
     return changed >= 2
 }
 
+ShopTextShown() {
+    rc := RobloxClient()
+    try bitmap := CaptureRoblox(rc.x + Integer(rc.w * 0.2), rc.y + Integer(rc.h * 0.25), Integer(rc.w * 0.6), Integer(rc.h * 0.5)).ToBitmap()
+    catch
+        return false
+    text := ""
+    try text := OCR.FromBitmap(bitmap, {scale: 1.0}).Text
+    DllCall("DeleteObject", "ptr", bitmap)
+    return RegExMatch(text, "i)out\s*of\s*st|limited\s*st|\bminutes\b|\bx\s?\d{1,2}\s?left") > 0
+}
+
+ShopShown() {
+    global LastCross
+    cross := FindMenuCross()
+    if IsObject(cross)
+        LastCross := cross
+    return IsObject(cross) || ShopTextShown()
+}
+
 WaitShopOpen(rc, before) {
     start := A_TickCount
     while (A_TickCount - start < Max(ShopOpenDelay, 8000)) {
         if !ActionAlive()
             return false
         Sleep(250)
-        if ShopLooksOpen(rc, before)
+        if (MenuCrossKnown ? ShopShown() : ShopLooksOpen(rc, before))
             return true
     }
     return false
 }
 
-OpenShop(rc) {
+ShopStillOpen() {
+    start := A_TickCount
+    while (!ShopShown() && MenuCrossKnown) {
+        if !ActionAlive()
+            return false
+        if (A_TickCount - start > 30000 || A_TickCount - ActionStartTick > 150000) {
+            Log("Shop: no longer on screen, the visit is stopped (nothing more is clicked)")
+            return false
+        }
+        Sleep(500)
+    }
+    if (A_TickCount - start > 2000) {
+        Log("Shop: hidden for " Round((A_TickCount - start) / 1000) " s (cutscene?), continuing")
+        Sleep(1000)
+    }
+    return ActionAlive()
+}
+
+ResetCameraZoom(rc) {
+    Log("Shop: still closed after 4 tries, resetting the camera zoom")
     MoveTo(rc, 0.50, 0.38)
     Sleep(150)
-    before := ShopSignature(rc)
+    Loop 15 {
+        Send("{WheelUp}")
+        Sleep(60)
+    }
+    Sleep(300)
+    Loop 7 {
+        Send("{WheelDown}")
+        Sleep(120)
+    }
+    Sleep(800)
+}
+
+OpenShop(rc) {
+    global ShopFailStreak, LastCross
+    LastCross := ""
+    tries := MenuCrossKnown ? 6 : 2
     opened := false
-    Loop 2 {
+    Loop tries {
+        if (A_Index > 1 && !CloseMenus())
+            return false
+        if (A_Index = 5)
+            ResetCameraZoom(rc)
+        if !ActionAlive()
+            return false
+        MoveTo(rc, 0.50, 0.38)
+        Sleep(150)
+        before := ShopSignature(rc)
         Send("{e down}")
         Sleep(150)
         Send("{e up}")
@@ -1010,12 +1938,17 @@ OpenShop(rc) {
         if !ActionAlive()
             return false
     }
-    Log(opened ? "Shop opened" : "Shop DID NOT open after 2 x E")
+    Log(opened ? "Shop opened" : "Shop DID NOT open after " tries " x E")
     if !opened {
         SetStatus("SHOP DID NOT OPEN", "F85149")
+        if (++ShopFailStreak = 2)
+            Notify("⚠ The shop could not be opened twice in a row: check that your character is next to the shop NPC.")
         return false
     }
+    ShopFailStreak := 0
     Sleep(800)
+    if !ShopStillOpen()
+        return false
     MoveTo(rc, 0.50, 0.38)
     Sleep(150)
     Loop 15 {
@@ -1056,12 +1989,14 @@ BuyButton(rc, pt) {
 }
 
 DoAutoBuySequence() {
+    global LastCross
     if !BeginAction()
         return
     didSwitch := EnterRoblox()
+    LastCross := ""
     try {
         rc := RobloxClient()
-        if (rc.w < 200 || !ActionAlive())
+        if (rc.w < 200 || !PrepareScreen())
             return
         isSelene := ShopMode = "Selene"
         SetStatus(isSelene ? "OPENING SELENE..." : "OPENING SHOP...", "D29922")
@@ -1079,10 +2014,10 @@ DoAutoBuySequence() {
                 Log("Selene: character card in slot 1, every potion shifted by one slot")
         }
         for it in (isSelene ? SeleneItems : BoostItems) {
-            if !ActionAlive()
-                return
             if !it.buy
                 continue
+            if !ShopStillOpen()
+                return
             p := shifted ? ShiftedSelenePoint(it.id) : GetPoint(it.id)
             ScrollShop(rc, p.t - scrolled)
             scrolled := p.t
@@ -1097,7 +2032,7 @@ DoAutoBuySequence() {
 
         if (summary != "")
             Log("Selene summary: " RTrim(summary, " ·"))
-        if !ActionAlive()
+        if !ShopStillOpen()
             return
         TxtStatus.Text := "CLOSING SHOP..."
         p := GetPoint(isSelene ? "Selene.Close" : "Boost.Close")
@@ -1105,8 +2040,7 @@ DoAutoBuySequence() {
         Sleep(600)
         ResumeFishing()
     } finally {
-        LeaveRoblox(didSwitch)
-        EndAction()
+        FinishAction(didSwitch)
     }
 }
 
@@ -1377,24 +2311,6 @@ RecordClickToFish() {
     return true
 }
 
-RecordEventSlot() {
-    global EventCharOut
-    r := CapturePoint("EVENT CHARACTER SLOT (Hallows Eve)`nTake your event character OUT (hotbar slot " EventCharSlot "), aim at the part of its slot that changes colour when it is held (usually the border), then press ENTER.`nThe macro puts it away once to learn both colours.")
-    if !IsObject(r)
-        return !Cancelled(r)
-    rc := RobloxClient()
-    outColor := SampleButton(rc, r, 300)
-    PressHotbarSlot(EventCharSlot)
-    awayColor := SampleButton(rc, r, 900)
-    if (ColorDist(outColor, awayColor) < 30) {
-        MsgBox("Could not see a difference at that spot.`n`nOUT " outColor "  ·  AWAY " awayColor "`n`nRecord it again from SETUP while aiming at the slot border.", "FAA Setup", "Icon!")
-        return true
-    }
-    IniWrite(r.x "," r.y "," outColor "," awayColor, IniPath, "Routine", "EventSlot")
-    EventCharOut := false
-    return true
-}
-
 RecordAbilityButton() {
     r := CapturePoint("ROD ABILITY BUTTON`nWait until your ability button (e.g. 'Forgotten Call [V]') is GREEN / ready, aim at its middle, then press ENTER.`nThe macro then uses the ability once.")
     if !IsObject(r)
@@ -1415,7 +2331,7 @@ ParseDuration(text) {
 
 EditAbilityCooldown() {
     global RodAbilityCooldownSeconds
-    input := InputBox("Rod ability cooldown, as m:ss or in seconds.`nCurrent: " FormatMMSS(RodAbilityCooldownSeconds) " (" RodAbilityCooldownSeconds " s)", "FAA Setup", "w320 h150", FormatMMSS(RodAbilityCooldownSeconds))
+    input := InputBox("Backup cooldown, as m:ss or in seconds, used when the timer on the ability button cannot be read.`nCurrent: " FormatMMSS(RodAbilityCooldownSeconds) " (" RodAbilityCooldownSeconds " s)", "FAA Setup", "w360 h170", FormatMMSS(RodAbilityCooldownSeconds))
     seconds := ParseDuration(input.Value)
     if (input.Result = "OK" && seconds >= 5) {
         RodAbilityCooldownSeconds := seconds
@@ -1530,6 +2446,7 @@ RunSetup(steps*) {
         ToolTip()
         WizardRunning := false, IsExecutingShop := false, ManualAction := false
         WidgetGui.Show("NoActivate")
+        RedrawWidget()
         ShowSetupMenu()
     }
 }
@@ -1541,7 +2458,6 @@ SetupRows() => [
     ["🟩   Click to Fish button", IsRecorded("Routine", "ClickToFish"), RecordClickToFish],
     ["🟢   Auto Fish button", IsRecorded("Routine", "AutoFish"), RecordAutoFish],
     ["⚡   Ability button (ready colour)", IsRecorded("Routine", "AbilityButton"), RecordAbilityButton],
-    ["🧛   Event character slot (Hallows Eve)", IsRecorded("Routine", "EventSlot"), RecordEventSlot],
     ["🛒   Boost shop", IsRecorded("Routine", "Boost.Close"), RecordBoostShop],
     ["🌙   Selene's shop", IsRecorded("Routine", "Selene.Close"), RecordSeleneShop],
     ["♻   Rebirth", IsRecorded("Routine", "Rebirth.Confirm"), RecordRebirth]
@@ -1553,7 +2469,9 @@ ShowSetupMenu(welcome := false) {
     SetupGui["Title"].Text := welcome ? "✦ Welcome!" : "✦ Setup your routine"
     for i, row in SetupRows()
         SetupGui["Row" i].Text := "   " row[1] (row[2] ? "    ✓" : "    · default")
-    SetupGui["Cooldown"].Text := "   ⏱   Ability cooldown    " FormatMMSS(RodAbilityCooldownSeconds) "  ✎"
+    SetupGui["Cooldown"].Text := "   ⏱   Backup ability cooldown    " FormatMMSS(RodAbilityCooldownSeconds) "  ✎"
+    SetupGui["Discord"].Text := "   💬   Discord notifications    " (DiscordWebhook != "" ? "on" : "off") "  ✎"
+    SetupGui["Rejoin"].Text := "   🔁   Rejoin server    " (IniRead(IniPath, "Rejoin", "ServerLink", "") != "" ? "private link" : "public") "  ✎"
     SetupGui.Show("AutoSize Center")
 }
 
@@ -1575,6 +2493,9 @@ BuildSetupMenu() {
     SetupGui.Add("Text", "w384 h32 y+8 0x200 Background" Tc("2A1D36"), "   🎃   Hallows Eve banner (drag a box)").OnEvent("Click", (*) => (SetupGui.Hide(), CalibrateEventArea()))
     SetupGui.Add("Text", "w384 h32 y+8 0x200 Background" Tc("2A1D36"), "   🎨   Widget theme    " Themes[ThemeId].name "  ▸").OnEvent("Click", (*) => ShowThemeMenu())
     SetupGui.Add("Text", "w384 h32 y+8 0x200 Background" Tc("2A1D36"), "   🔧   Options && potions to buy  ▸").OnEvent("Click", (*) => (SetupGui.Hide(), ShowOptions()))
+    SetupGui.Add("Text", "w384 h32 y+8 0x200 vRejoin Background" Tc("2A1D36")).OnEvent("Click", (*) => (SetupGui.Hide(), EditServerLink()))
+    SetupGui.Add("Text", "w384 h32 y+8 0x200 vDiscord Background" Tc("2A1D36")).OnEvent("Click", (*) => (SetupGui.Hide(), EditDiscordWebhook()))
+    SetupGui.Add("Text", "w384 h32 y+8 0x200 Background" Tc("2A1D36"), "   🩺   What the macro sees right now  ▸").OnEvent("Click", (*) => ShowDiagnostics())
 
     SetupGui.SetFont("s10 bold cFFFFFF")
     SetupGui.Add("Text", "w384 h36 y+14 Center 0x200 Background" Tc("B0569A"), "▶  Record everything").OnEvent("Click", SetupHandler(RecordWater, RecordAutoFish, RecordClickToFish, RecordBoostShop, RecordSeleneShop, RecordRebirth))
@@ -1623,11 +2544,14 @@ ShowOptions() {
 
     OptionsGui.SetFont("s10 norm")
     for row in [
-        ["♻   Auto rebirth (every " RebirthIntervalMinutes " min)", "Auto_Rebirth", "EnableAutoRebirth", 1],
+        ["♻   Auto rebirth (as soon as the cash is enough)", "Auto_Rebirth", "EnableAutoRebirth", 1],
         ["🎃   Hallows Eve event character", "Hallows_Eve", "EnableHallowsEve", 1],
         ["⚡   Rod ability", "Rod_Ability", "EnableRodAbility", 1],
         ["🟢   Fishing watchdog", "Auto_Fish", "EnableWatchdog", 1],
-        ["🔔   Check for updates on launch", "Updates", "CheckOnStart", 1],
+        ["🔁   Auto rejoin after a disconnect", "Rejoin", "EnableAutoRejoin", 1],
+        ["🛡   Robux pop-up guard", "Safety", "RobuxGuard", 1],
+        ["📸   Save event screenshots (captures folder)", "Capture", "EventScreenshots", 1],
+        ["🔔   Check for updates (launch + every 3 h paused)", "Updates", "CheckOnStart", 1],
         ["🔊   Sound beeps", "Sound_Settings", "EnableSoundBeep", 0]
     ]
         AddToggle(OptionsGui, "xm w330 h30 y+6", row[1], row[2], row[3], row[4])
@@ -1750,6 +2674,7 @@ LoadConfig() {
     AutoFishColorTolerance := IniInt("Auto_Fish", "ColorTolerance", 60)
 
     EnableHallowsEve := IniInt("Hallows_Eve", "EnableHallowsEve", 1)
+    MenuCrossKnown := IniInt("Routine", "MenuCrossKnown", 0)
     EventCharSlot := IniInt("Hallows_Eve", "EventCharSlot", 2)
     NormalCharSlot := IniInt("Hallows_Eve", "NormalCharSlot", 0)
     CheckIntervalSeconds := IniInt("Hallows_Eve", "CheckIntervalSeconds", 4)
@@ -1773,4 +2698,58 @@ LoadConfig() {
 
     EnableAutoRebirth := IniInt("Auto_Rebirth", "EnableAutoRebirth", 1)
     RebirthIntervalMinutes := IniInt("Auto_Rebirth", "RebirthIntervalMinutes", 60)
+
+    EnableAutoRejoin := IniInt("Rejoin", "EnableAutoRejoin", 1)
+    RobuxGuardEnabled := IniInt("Safety", "RobuxGuard", 1)
+    EnableEventCaptures := IniInt("Capture", "EventScreenshots", 1)
+    EnableUpdateCheck := IniInt("Updates", "CheckOnStart", 1)
+    DiscordWebhook := Trim(IniRead(IniPath, "Notify", "DiscordWebhook", ""))
+}
+
+EditServerLink() {
+    current := IniRead(IniPath, "Rejoin", "ServerLink", "")
+    input := InputBox("Private server link used when the macro rejoins after a disconnect.`nLeave empty to rejoin a public server.", "FAA Setup", "w420 h150", current)
+    if (input.Result = "OK") {
+        link := Trim(input.Value)
+        if (link != "" && !RegExMatch(link, "i)privateServerLinkCode=|share\?code="))
+            MsgBox("This does not look like a private server link (it needs privateServerLinkCode= or share?code=).`nNothing was changed.", "FAA Setup", "Icon!")
+        else
+            IniWrite(link, IniPath, "Rejoin", "ServerLink")
+    }
+    ShowSetupMenu()
+}
+
+ShowDiagnostics() {
+    rc := RobloxClient()
+    LogWatch.Poll()
+    lines := ["FAA Macro v" AppVersion " · " Themes[ThemeId].name " theme · " (IsRunning ? "running" : "paused")]
+    if !rc.hwnd {
+        lines.Push(ProcessExist("RobloxPlayerBeta.exe") ? "Roblox: running, but its window is not visible here (minimized or on another virtual desktop), colour checks are skipped" : "Roblox: not running")
+        lines.Push("Disconnected screen: " (DisconnectScreenShown() ? "SHOWN (Reconnect button found)" : "none"))
+    } else {
+        front := WinActive("ahk_id " rc.hwnd)
+        lines.Push("Roblox window: " rc.w "x" rc.h (front ? ", in front" : ", NOT in front (colour checks need it in front)"))
+        t := A_TickCount
+        prompt := ""
+        try prompt := RobuxPrompt.Find(ScreenGrab.CaptureWindow(rc.hwnd))
+        lines.Push("Robux pop-up: " (IsObject(prompt) ? "OPEN, the macro will not click" : "none") " (checked in " (A_TickCount - t) " ms, guard " (RobuxGuardEnabled ? "on" : "off") ")")
+        lines.Push("Disconnected screen: " (DisconnectScreenShown() ? "SHOWN (Reconnect button found)" : "none"))
+        af := GetAutoFish(), ctf := GetClickToFish(), ab := GetAbilityButton(), slotX := HotbarSlotX()
+        lines.Push("Auto Fish button: " (IsObject(af) ? AutoFishState(rc, af) : "not recorded"))
+        lines.Push("Click to Fish button: " (IsObject(ctf) ? (ClickToFishVisible(rc, ctf) ? "visible (not fishing)" : "not visible") : "not recorded"))
+        lines.Push("Ability button: " (IsObject(ab) ? (ColorDist(SampleArea(rc, ab), ab.color) <= AutoFishColorTolerance ? "ready" : "not ready") : "not recorded") " · timer " FormatMMSS(Max(0, (RodAbilityReadyTick - A_TickCount) // 1000)) (AbilityTimerLive() ? " (read on screen)" : " (backup cooldown)"))
+        cash := ReadCash()
+        lines.Push("Rebirth: cash " (IsObject(cash) ? cash.text : "not readable") " · " (IsObject(RebirthNeed) ? "price " RebirthNeed.text ", rebirth at " RebirthNeed.targetText : "price not read yet"))
+        lines.Push("Event character: " (slotX > 0 ? "a hotbar slot is selected" : slotX = 0 ? "no hotbar slot selected" : "hotbar not readable") " · macro thinks " (EventCharOut ? "out" : "away"))
+    }
+    lines.Push("Connection: " LogWatch.Describe() (LogWatch.placeId != "" ? " · place " LogWatch.placeId : "") " · auto rejoin " (EnableAutoRejoin ? "on" : "off") " · " RejoinTimes.Length " rejoin(s) recently")
+    lines.Push("Other event on screen: " ((OtherEvent != "" && A_TickCount - OtherEventTick < 8000) ? OtherEvent : "none") " · event captures " (EnableEventCaptures ? "on (captures folder)" : "off"))
+    lines.Push("Hallows Eve: " (IsHallowsEveActive ? "ACTIVE" (HallowsLeftSeconds() ? ", " FormatMMSS(HallowsLeftSeconds()) " left" : "") : "not active") " · banner OCR " OcrRuns " run(s), " OcrSkips " skipped (screen unchanged) · title shape backup " (IsObject(TitleMatch.Mask) ? (LastTitleScore != "" ? "last score " LastTitleScore " (needs " TitleMatch.Threshold ")" : "ready, not needed yet") : "template missing"))
+    lines.Push("Shop mode: " ShopMode " · Boost points " (IsRecorded("Routine", "Boost.Close") ? "recorded" : "default") " · Selene points " (IsRecorded("Routine", "Selene.Close") ? "recorded" : "default"))
+    try lines.Push("macro.log: " Round(FileGetSize(A_ScriptDir "\macro.log") / 1024) " KB")
+    text := ""
+    for line in lines
+        text .= line "`n"
+    Log("Diagnostics: " StrReplace(RTrim(text, "`n"), "`n", " | "))
+    MsgBox(text, "FAA · What the macro sees", "Iconi 0x40000")
 }

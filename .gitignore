@@ -18,3 +18,6 @@ Desktop.ini
 .vscode/
 .idea/
 __pycache__/
+
+# Event screenshots
+captures/
